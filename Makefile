@@ -1,12 +1,20 @@
-.PHONY: up down restart logs test lint dbt-run dbt-test governance-check clean
+.PHONY: up down restart logs dbt-run dbt-test lint format test clean help
 
 # ── Infrastructure ──────────────────────────────────────────────
 up:
 	docker compose -f docker-compose.infra.yml up -d
 	docker compose -f docker-compose.app.yml up -d
 	@echo "✅  All services started"
+	@echo "   MinIO Console:  http://localhost:9001"
+	@echo "   Spark Master:   http://localhost:8080"
+	@echo "   Streamlit:      http://localhost:8501"
+
+up-all: up
+	docker compose -f docker-compose.airflow.yml up -d
+	@echo "   Airflow:        http://localhost:8081"
 
 down:
+	docker compose -f docker-compose.airflow.yml down 2>/dev/null; true
 	docker compose -f docker-compose.app.yml down
 	docker compose -f docker-compose.infra.yml down
 
@@ -14,6 +22,12 @@ restart: down up
 
 logs:
 	docker compose -f docker-compose.app.yml logs -f --tail=100
+
+logs-streaming:
+	docker logs -f spark-streaming
+
+logs-producer:
+	docker logs -f producer
 
 # ── dbt ──────────────────────────────────────────────────────────
 dbt-run:

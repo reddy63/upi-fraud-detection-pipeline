@@ -1,0 +1,92 @@
+# Data Contract: UPI Fraud Detection Pipeline
+# Version: 2.0.0
+# Last Updated: 2026-06-06
+
+contract:
+  name: upi_fraud_detection_pipeline
+  version: "2.0.0"
+  owner: "arun"
+  description: >
+    End-to-end UPI transaction fraud detection pipeline ingesting
+    simulated transactions from Kafka, processing via Spark Structured
+    Streaming and batch jobs (Bronze → Silver → Gold) on Apache Iceberg
+    Lakehouse (MinIO), and serving analytics via DuckDB + dbt + Streamlit.
+
+data_source:
+  name: UPI Transaction Simulator
+  type: Kafka
+  topic: upi_transactions
+  partitions: 3
+  throughput: "~1000 transactions/second"
+  fraud_injection_rate: "2%"
+
+sla:
+  freshness:
+    bronze: "30 seconds"
+    silver: "1 hour"
+    gold: "2 hours"
+    dbt_marts: "3 hours"
+  availability: "99%"
+  incident_response: "4 hours"
+
+layers:
+  bronze:
+    location: "s3a://lakehouse/bronze/"
+    catalog: "iceberg_catalog (PostgreSQL JDBC)"
+    format: iceberg
+    description: "Raw UPI transactions from Kafka, written by Spark Structured Streaming"
+
+  silver:
+    location: "s3a://lakehouse/silver/"
+    catalog: "iceberg_catalog (PostgreSQL JDBC)"
+    format: iceberg
+    description: "Deduplicated, enriched transactions with windowed aggregations and anomaly flags"
+    partitioned_by: event_date
+
+  gold:
+    location: "s3a://lakehouse/gold/"
+    catalog: "iceberg_catalog (PostgreSQL JDBC)"
+    format: iceberg
+    description: "Fraud-scored transactions with risk levels and scoring reasons"
+    partitioned_by: event_date
+
+  dbt_marts:
+    engine: DuckDB
+    models:
+      - name: stg_transactions
+        schema: staging
+        type: view
+        description: "Cleaned and standardized UPI transaction data from Gold layer"
+      - name: fct_fraud_by_merchant
+        schema: marts
+        type: table
+        description: "Fraud counts and rates by merchant category"
+      - name: fct_high_risk_users
+        schema: marts
+        type: table
+        description: "Top high-risk senders by cumulative fraud score"
+      - name: fct_hourly_patterns
+        schema: marts
+        type: table
+        description: "Transaction and fraud patterns by hour of day"
+      - name: fct_city_risk_heatmap
+        schema: marts
+        type: table
+        description: "Geographic fraud aggregations by city"
+
+quality_rules:
+  - rule: "No null txn_id"
+    layer: [bronze, silver, gold]
+    enforcement: dbt_test
+  - rule: "No negative amounts"
+    layer: [bronze, silver, gold]
+    enforcement: dbt_test
+  - rule: "fraud_score between 0 and 100"
+    layer: [gold, dbt_marts]
+    enforcement: dbt_test
+  - rule: "No future event dates"
+    layer: [silver, gold, dbt_marts]
+    enforcement: dbt_test
+  - rule: "fraud_risk_level in (LOW, MEDIUM, HIGH)"
+    layer: [gold]
+    enforcement: schema_validation

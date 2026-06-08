@@ -1,2 +1,2 @@
-kafka-python==2.0.2
-requests==2.31.0
+confluent-kafka==2.6.1
+Faker==37.1.0

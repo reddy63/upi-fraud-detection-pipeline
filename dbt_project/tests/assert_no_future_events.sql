@@ -3,7 +3,7 @@
 */
 
 select
-    category,
+    txn_id,
     event_date
-from {{ ref('stg_clickstream') }}
+from {{ ref('stg_transactions') }}
 where event_date > current_date

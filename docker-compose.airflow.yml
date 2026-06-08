@@ -15,7 +15,7 @@ services:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     command: >
       bash -c "airflow db migrate &&
-      airflow users create --username admin --password admin --firstname Arun --lastname Reddy --role Admin --email admin@example.com"
+      airflow users create --username admin --password ${AIRFLOW_ADMIN_PASSWORD:-admin} --firstname Admin --lastname User --role Admin --email admin@example.com"
 
   airflow-webserver:
     build:
@@ -35,14 +35,22 @@ services:
       - ./airflow/logs:/opt/airflow/logs
       - ./airflow/plugins:/opt/airflow/plugins
       - ./spark-jobs:/opt/airflow/jobs
-      - ./hadoop-conf:/etc/hadoop/conf:ro
       - ./dbt_project:/opt/airflow/dbt_project:ro
 
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-      HADOOP_CONF_DIR: /etc/hadoop/conf
+      # MinIO / Iceberg vars for Spark jobs
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      ICEBERG_CATALOG_DB: ${ICEBERG_CATALOG_DB}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     command: webserver
 
   airflow-scheduler:
@@ -61,14 +69,22 @@ services:
       - ./airflow/logs:/opt/airflow/logs
       - ./airflow/plugins:/opt/airflow/plugins
       - ./spark-jobs:/opt/airflow/jobs
-      - ./hadoop-conf:/etc/hadoop/conf:ro
       - ./dbt_project:/opt/airflow/dbt_project:ro
 
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-      HADOOP_CONF_DIR: /etc/hadoop/conf
+      # MinIO / Iceberg vars for Spark jobs
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      ICEBERG_CATALOG_DB: ${ICEBERG_CATALOG_DB}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     command: scheduler
 
 networks:

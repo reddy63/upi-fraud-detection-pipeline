@@ -1,11 +1,15 @@
 venv/
 .env
 __pycache__/
-*.log
-airflow/logs/
-
-# dbt artifacts
+*.pyc
+*.pyo
+*.bak
 dbt_project/target/
 dbt_project/dbt_packages/
 dbt_project/logs/
+airflow/logs/
+*.egg-info/
+.pytest_cache/
 .idea/
+.vscode/
+spark-jobs/test_minio_write.py

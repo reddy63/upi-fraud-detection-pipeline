@@ -1,27 +1,29 @@
 version: 2
 
 sources:
-  - name: raw
-    description: "Raw data loaded by Spark gold_to_postgres.py into the analytics database"
-    database: analytics
-    schema: public
+  - name: gold
+    description: "Fraud-scored UPI transactions — Iceberg Gold layer on MinIO"
     tables:
-      - name: clickstream_metrics
-        description: "Aggregated clickstream metrics from Spark Gold layer"
+      - name: gold_transactions
+        description: "Read via DuckDB iceberg_scan from MinIO S3"
         columns:
-          - name: category
-            description: "Product category from Fake Store API"
-          - name: event_date
-            description: "Date of the events"
-          - name: total_events
-            description: "Count of events per category per day"
-          - name: total_revenue
-            description: "Sum of prices per category per day"
-        freshness:
-          warn_after:
-            count: 2
-            period: hour
-          error_after:
-            count: 12
-            period: hour
-        loaded_at_field: "event_date::timestamp"
+          - name: txn_id
+            description: "Unique UPI transaction identifier"
+          - name: sender_upi
+            description: "Sender UPI ID"
+          - name: receiver_upi
+            description: "Receiver/merchant UPI ID"
+          - name: sender_name
+            description: "Sender full name"
+          - name: amount
+            description: "Transaction amount in INR"
+          - name: merchant_category
+            description: "Merchant category (food_delivery, grocery, etc.)"
+          - name: city
+            description: "Transaction city"
+          - name: fraud_score
+            description: "Rule-based fraud score (0–100)"
+          - name: fraud_risk_level
+            description: "Risk level: LOW / MEDIUM / HIGH"
+          - name: is_flagged
+            description: "True if fraud_score >= 70"

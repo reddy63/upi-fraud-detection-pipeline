@@ -1,4 +1,4 @@
-name: ecommerce-clickstream
+name: upi-fraud-detection
 services:
 
   zookeeper:
@@ -34,39 +34,38 @@ services:
     networks:
       - infra-net
 
-  namenode:
-    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
-    container_name: namenode
-    environment:
-      CLUSTER_NAME: test
-      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
-    volumes:
-      - namenode:/hadoop/dfs/name
+  # ── MinIO (S3-compatible lakehouse storage) ─────────────────────
+  minio:
+    image: minio/minio:latest
+    container_name: minio
     ports:
-      - "9000:9000"
-      - "9870:9870"
-    networks:
-      - infra-net
-
-
-  datanode:
-    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
-    container_name: datanode
-    depends_on:
-      - namenode
+      - "9000:9000" # S3 API
+      - "9001:9001" # Web Console
     environment:
-      SERVICE_PRECONDITION: "namenode:9000"
-      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
-      HDFS_CONF_dfs_namenode_rpc_address: namenode:9000
-      HDFS_CONF_dfs_replication: 1
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    command: server /data --console-address ":9001"
     volumes:
-      - datanode:/hadoop/dfs/data
+      - minio-data:/data
     networks:
       - infra-net
 
+  minio-create-buckets:
+    image: minio/mc:latest
+    container_name: minio-create-buckets
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    entrypoint: >
+      /bin/sh -c " sleep 5; mc alias set myminio http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD}; mc mb --ignore-existing myminio/lakehouse; echo 'Bucket [lakehouse] created successfully'; "
+    networks:
+      - infra-net
 
+  # ── Spark cluster ──────────────────────────────────────────────
   spark-master:
-    image: apache/spark:3.5.8-scala2.12-java11-python3-r-ubuntu
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
     container_name: spark-master
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
     ports:
@@ -78,30 +77,24 @@ services:
       - infra-net
 
   spark-worker:
-    image: apache/spark:3.5.8-scala2.12-java11-python3-r-ubuntu
+    image: apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
     container_name: spark-worker
     depends_on:
       - spark-master
     command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
-    networks:
-      - infra-net
-  metabase:
-    image: metabase/metabase:latest
-    container_name: metabase
-    ports:
-      - "3000:3000"
+    environment:
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 2g
     networks:
       - infra-net
 
 
 volumes:
   kafka-data:
-  namenode:
-  datanode:
   zookeeper-log:
   zookeeper-data:
+  minio-data:
 
 networks:
   infra-net:
-    name: infra-net
-    driver: bridge
+    external: true

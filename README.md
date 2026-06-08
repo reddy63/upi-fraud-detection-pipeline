@@ -1,318 +1,412 @@
 <div align="center">
 
-# Ecommerce Clickstream Pipeline
+# 🛡️ UPI Fraud Detection Pipeline
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
-[![Apache Kafka](https://img.shields.io/badge/Kafka-7.5.0-231F20?logo=apachekafka&logoColor=white)](https://kafka.apache.org/)
-[![Apache Spark](https://img.shields.io/badge/Spark-3.5.8-E25A1C?logo=apachespark&logoColor=white)](https://spark.apache.org/)
-[![Apache Airflow](https://img.shields.io/badge/Airflow-2.x-017CEE?logo=apacheairflow&logoColor=white)](https://airflow.apache.org/)
-[![dbt](https://img.shields.io/badge/dbt-PostgreSQL-FF694B?logo=dbt&logoColor=white)](https://docs.getdbt.com/)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+**Real-time fraud detection for Indian payment transactions using a modern open-source lakehouse stack**
 
-**End-to-end streaming + batch data pipeline with Medallion Architecture.**  
-Real-time product events stream through Kafka into HDFS via Spark Streaming (Bronze),  
-batch-processed into clean and aggregated layers (Silver → Gold) by Airflow-orchestrated  
-Spark jobs, transformed by dbt, and visualised in Metabase.
+[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python)](https://python.org)
+[![Apache Spark](https://img.shields.io/badge/Apache_Spark-3.5.3-E25A1C?style=flat-square&logo=apachespark)](https://spark.apache.org)
+[![Apache Iceberg](https://img.shields.io/badge/Apache_Iceberg-1.7.1-3E4B5E?style=flat-square)](https://iceberg.apache.org)
+[![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-7.5.0-231F20?style=flat-square&logo=apachekafka)](https://kafka.apache.org)
+[![Apache Airflow](https://img.shields.io/badge/Apache_Airflow-2.x-017CEE?style=flat-square&logo=apacheairflow)](https://airflow.apache.org)
+[![dbt](https://img.shields.io/badge/dbt-duckdb-FF694B?style=flat-square&logo=dbt)](https://docs.getdbt.com)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?style=flat-square&logo=streamlit)](https://streamlit.io)
+[![MinIO](https://img.shields.io/badge/MinIO-S3_Storage-C72E49?style=flat-square&logo=minio)](https://min.io)
+[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## Architecture
+## 📌 What This Is
+
+An end-to-end **streaming + batch lakehouse pipeline** that simulates, ingests, enriches, scores, and visualises UPI (Unified Payments Interface) transactions for fraud detection — entirely on a local Docker stack using production-grade open-source tools.
+
+**Everything runs locally. No cloud account required.**
+
+---
+
+## ⚡ Live Pipeline Numbers
+
+> Queried directly from MinIO (Apache Iceberg) — snapshot taken 08 Jun 2026
+
+| Metric | Value |
+|--------|-------|
+| Total Transactions Processed | **6,679,604** |
+| Flagged HIGH Risk | **149,504** (2.24%) |
+| MEDIUM Risk | **1,412,632** (21.15%) |
+| LOW Risk | **5,117,468** (76.61%) |
+| Total Transaction Volume | **₹24.35 Billion** |
+| Average Transaction Amount | **₹3,645.66** |
+| Maximum Transaction Amount | **₹99,998.81** |
+| Average Fraud Score | **22.0 / 100** |
+| Iceberg Snapshots (Gold table) | **14** |
+| Bronze Parquet files | **153** |
+| Silver Parquet files | **138** |
+| Gold Parquet files | **109** |
+| Iceberg tables in PostgreSQL catalog | **3** (bronze · silver · gold) |
+
+---
+
+## 🏗️ Architecture
 
 ```
-Fake Store API  (https://fakestoreapi.com/products)
-      |  REST poll every 30s — 20 product events per cycle
-      v
-+----------------------------------------------------------------------+
-|  Kafka  :9092   topic: clickstream                                   |
-|  (Confluent Platform 7.5.0 — Kafka + Zookeeper)                     |
-+----------------------------------------------------------------------+
-                           | Spark Structured Streaming
-                           v
-+----------------------------------------------------------------------+
-|  HDFS  hdfs://namenode:9000                                          |
-|                                                                      |
-|  /data/bronze   <- raw Parquet (Spark Streaming, append)            |
-|  /data/silver   <- deduped + timestamps (Spark Batch, partition by  |
-|                    event_date, overwrite)                            |
-|  /data/gold     <- category aggregates (Spark Batch, partition by   |
-|                    event_date, dynamic overwrite)                    |
-+----------------------------------------------------------------------+
-                           | Airflow DAG: clickstream_pipeline (@hourly)
-                           | spark-submit: silver -> gold -> gold_to_postgres
-                           v
-+----------------------------------------------------------------------+
-|  PostgreSQL   db: analytics   table: clickstream_metrics             |
-|  (Gold data loaded via Spark JDBC — truncate + overwrite)            |
-+----------------------------------------------------------------------+
-                           | Airflow DAG: dbt_transform_pipeline (@hourly)
-                           | dbt run -> dbt test -> dbt docs generate
-                           v
-+----------------------------------------------------------------------+
-|  dbt (PostgreSQL adapter)                                            |
-|  stg_clickstream (VIEW) -> fct_category_metrics + fct_daily_revenue |
-+----------------------------------------------------------------------+
-                           |
-                           v
-+----------------------------------------------------------------------+
-|  Metabase  :3000   (connects to PostgreSQL analytics DB)             |
-+----------------------------------------------------------------------+
+┌─────────────────────────────────────────────────────────────────┐
+│                        STREAMING LAYER                          │
+│                                                                 │
+│  ┌─────────────┐  upi_transactions  ┌──────────────────────┐  │
+│  │  Producer   │ ─── Kafka topic ──▶│  Spark Structured    │  │
+│  │ (Faker/IN)  │   ~1,000 txn/sec   │  Streaming           │  │
+│  │  2% fraud   │  confluent-kafka   │  10-sec micro-batch  │  │
+│  └─────────────┘                    └──────────┬───────────┘  │
+│                                                │               │
+│                                       Bronze Iceberg table     │
+└────────────────────────────────────────────────┼───────────────┘
+                                                 │
+┌────────────────────────────────────────────────▼───────────────┐
+│                  BATCH LAYER  (Airflow — @hourly)               │
+│                                                                 │
+│  Bronze ──▶ bronze_to_silver ──▶ Silver ──▶ silver_to_gold     │
+│  · Type cast + timestamp parse      · Rule-based fraud score   │
+│  · Amount categorisation            · Risk: HIGH / MED / LOW   │
+│  · Unusual-hour flag (1–5 AM)       · is_flagged (score ≥ 70)  │
+│  · Z-score per sender (1-hr window) · fraud_reasons array      │
+│  · Dedup by txn_id                  · Iceberg auto-compaction  │
+│                      │                                         │
+│                       ──▶ dbt run ──▶ dbt test ──▶ dbt docs    │
+│                           4 mart models on Gold layer           │
+└──────────────────────────────────────┬─────────────────────────┘
+                                       │
+┌──────────────────────────────────────▼─────────────────────────┐
+│                       SERVING LAYER                             │
+│                                                                 │
+│   MinIO (S3) ──▶ DuckDB iceberg_scan() ──▶ Streamlit           │
+│   Gold table      Direct Parquet reads      6 analytics tabs    │
+└─────────────────────────────────────────────────────────────────┘
+
+Storage: MinIO (s3a://lakehouse/)  ↔  Iceberg JDBC catalog (PostgreSQL 16)
 ```
 
 ---
 
-## Stack
+## 🧱 Tech Stack
 
-| Layer | Technology | Version |
-|---|---|---|
-| Event source | Fake Store API | — |
-| Message broker | Apache Kafka + Zookeeper | Confluent 7.5.0 |
-| Stream processing | Spark Structured Streaming | Spark 3.5.8 |
-| Distributed storage | HDFS (Namenode + Datanode) | Hadoop 3.2.1 |
-| Batch processing | PySpark (silver + gold jobs) | Spark 3.5.8 |
-| Orchestration | Apache Airflow (LocalExecutor) | 2.x |
-| Analytics DB | PostgreSQL | — |
-| Transformation | dbt (PostgreSQL adapter) | — |
-| Visualisation | Metabase | latest |
-| Containerisation | Docker + Docker Compose (3 files) | — |
-| Code quality | black, isort, flake8, pre-commit | — |
-
----
-
-## Data layers (Medallion Architecture)
-
-### Bronze — Raw events
-**Location:** `hdfs://namenode:9000/data/bronze` | **Format:** Parquet (append)  
-Written by Spark Structured Streaming directly from the Kafka topic.
-
-| Field | Type | Description |
-|---|---|---|
-| `product_id` | INTEGER | Product ID from Fake Store API (1-20) |
-| `category` | STRING | electronics, jewelery, men's clothing, women's clothing |
-| `price` | DOUBLE | Product price in USD |
-| `title` | STRING | Product title |
-| `description` | STRING | Product description |
-| `rating_rate` | DOUBLE | Average product rating |
-| `rating_count` | INTEGER | Number of ratings |
-| `event_ts` | LONG | Unix timestamp of the event |
-
-### Silver — Cleaned & enriched
-**Location:** `hdfs://namenode:9000/data/silver` | **Format:** Parquet, partitioned by `event_date`  
-Spark batch job: casts epoch to timestamp, adds `event_date`, deduplicates by `(product_id, event_ts)`.
-
-### Gold — Aggregated metrics
-**Location:** `hdfs://namenode:9000/data/gold` | **Format:** Parquet, partitioned by `event_date`  
-Spark batch job: groups by `(category, event_date)` to produce `total_events` and `total_revenue`.
-
-| Field | Type | Description |
-|---|---|---|
-| `category` | STRING | Product category |
-| `event_date` | DATE | Partition date |
-| `total_events` | LONG | Count of events for that category + day |
-| `total_revenue` | DOUBLE | Sum of prices for that category + day |
+| Layer | Technology | Version | Role |
+|-------|-----------|---------|------|
+| Messaging | Apache Kafka | Confluent 7.5.0 | Transaction event stream |
+| Stream Ingest | Spark Structured Streaming | 3.5.3 | Kafka → Bronze Iceberg (10-sec) |
+| Batch Processing | Apache Spark | 3.5.3 | Bronze→Silver→Gold enrichment |
+| Table Format | Apache Iceberg | 1.7.1 | ACID tables, time travel, compaction |
+| Object Storage | MinIO | latest | S3-compatible lakehouse storage |
+| Iceberg Catalog | PostgreSQL | 16 | JDBC catalog for table metadata |
+| Orchestration | Apache Airflow | 2.x | Hourly pipeline DAG |
+| Transformation | dbt-duckdb | — | SQL mart models on Gold layer |
+| Analytics Engine | DuckDB | — | Serverless Iceberg reads |
+| Dashboard | Streamlit + Plotly | — | Live fraud analytics UI |
+| Data Generator | confluent-kafka + Faker | 2.6.1 | Synthetic UPI transactions (IN locale) |
 
 ---
 
-## Airflow DAGs
+## 🔬 Fraud Scoring Model
 
-### `clickstream_pipeline` — @hourly
-Orchestrates the Spark batch transformation chain:
-```
-silver_layer  ->  gold_layer  ->  gold_to_postgres
-```
-Each task is a `spark-submit` against `spark://spark-master:7077`.
+Each transaction passing through `silver_to_gold.py` is scored by five independent rules:
 
-### `dbt_transform_pipeline` — @hourly
-Runs the dbt layer after Gold data lands in PostgreSQL:
 ```
-dbt_run  ->  dbt_test  ->  dbt_docs_generate
+Rule                         Trigger                      Points
+──────────────────────────────────────────────────────────────
+New Device                   is_new_device = true           +30
+Unusual Hour                 txn_hour between 1–5 AM        +25
+High Amount Z-Score          amount_zscore > 2.5            +20
+High Frequency               > 10 txns in last 1 hr         +15
+Very Large Amount            amount > ₹50,000               +10
+──────────────────────────────────────────────────────────────
+                             Max score (capped)             100
+```
+
+| Score | Risk Level | Outcome |
+|-------|------------|---------|
+| ≥ 70  | 🔴 HIGH    | `is_flagged = true` — appears in dashboard alerts |
+| 40–69 | 🟡 MEDIUM  | Tracked, not flagged |
+| < 40  | 🟢 LOW     | Cleared |
+
+---
+
+## 📊 Real Output Data
+
+### Risk Distribution — Gold Layer (6.67M rows)
+
+```
+LOW     ████████████████████████████████████  76.61%   5,117,468 transactions
+MEDIUM  ██████████                            21.15%   1,412,632 transactions
+HIGH    █                                     2.24%     149,504 transactions
+```
+
+### Fraud Rate by Merchant Category
+
+| Merchant Category | Total Txns | Flagged | Fraud Rate |
+|-------------------|------------|---------|------------|
+| utility_bill      | 555,726    | 12,636  | **2.27%**  |
+| education         | 557,123    | 12,647  | **2.27%**  |
+| recharge          | 556,885    | 12,508  | **2.25%**  |
+| pharmacy          | 557,706    | 12,547  | **2.25%**  |
+| fashion           | 556,663    | 12,490  | **2.24%**  |
+
+### Fraud Rate by City (Top 5)
+
+| City       | Total Txns | Flagged | Fraud Rate | Volume       |
+|------------|------------|---------|------------|--------------|
+| Lucknow    | 444,724    | 10,155  | **2.28%**  | ₹1.63 Billion |
+| Vizag      | 445,587    | 10,119  | **2.27%**  | ₹1.63 Billion |
+| Ahmedabad  | 444,943    | 10,051  | **2.26%**  | ₹1.63 Billion |
+| Chandigarh | 446,262    | 10,104  | **2.26%**  | ₹1.63 Billion |
+| Chennai    | 445,119    | 10,030  | **2.25%**  | ₹1.63 Billion |
+
+### Iceberg Time Travel — 14 Snapshots on Gold Table
+
+```
+Snapshot  #1   2026-06-07 12:33:19 UTC
+Snapshot  #2   2026-06-07 12:33:50 UTC
+Snapshot  #3   2026-06-08 08:52:09 UTC
+Snapshot  #4   2026-06-08 08:52:37 UTC
+Snapshot  #5   2026-06-08 10:54:09 UTC
+Snapshot  #6   2026-06-08 10:54:38 UTC
+Snapshot  #7   2026-06-08 11:39:15 UTC
+Snapshot  #8   2026-06-08 11:39:43 UTC
+Snapshot  #9   2026-06-08 16:04:16 UTC
+Snapshot #10   2026-06-08 16:04:33 UTC
+Snapshot #11   2026-06-08 17:33:22 UTC
+Snapshot #12   2026-06-08 17:33:40 UTC
+Snapshot #13   2026-06-08 17:56:10 UTC
+Snapshot #14   2026-06-08 17:56:27 UTC  ← current
 ```
 
 ---
 
-## dbt Models
+## 📂 Project Structure
 
 ```
-dbt_project/models/
-├── sources.yml                     # declares raw.clickstream_metrics source
-├── staging/
-│   ├── _staging_models.yml         # schema tests
-│   └── stg_clickstream.sql         # VIEW — cleans nulls, computes avg_price_per_event
-└── marts/
-    ├── _mart_models.yml            # schema tests
-    ├── fct_category_metrics.sql    # TABLE — category metrics + revenue_pct_of_day
-    │                               #         + revenue_rank (window function)
-    └── fct_daily_revenue.sql       # TABLE — daily revenue rollup across categories
-
-dbt_project/tests/
-├── assert_no_future_events.sql     # custom test: event_date <= current_date
-└── assert_positive_revenue.sql    # custom test: total_revenue >= 0
+upi-fraud-detection-pipeline/
+│
+├── producer/
+│   ├── producer.py                 # Kafka producer: ~1,000 txn/sec, 2% fraud injection
+│   ├── requirements.txt            # confluent-kafka==2.6.1, Faker
+│   └── Dockerfile
+│
+├── spark-streaming/
+│   ├── bronze_streaming.py         # Structured Streaming: Kafka → Iceberg (10-sec)
+│   └── Dockerfile
+│
+├── spark-jobs/
+│   ├── bronze_to_silver.py         # Enrichment: Z-score, dedup, hour flags
+│   └── silver_to_gold.py           # Fraud scoring + risk classification + compaction
+│
+├── airflow/
+│   ├── dags/
+│   │   └── upi_fraud_pipeline_dag.py  # @hourly: B→S→G→dbt→docs→upload
+│   └── Dockerfile
+│
+├── dbt_project/
+│   ├── models/
+│   │   ├── staging/stg_transactions.sql
+│   │   └── marts/
+│   │       ├── fct_fraud_by_merchant.sql
+│   │       ├── fct_high_risk_users.sql
+│   │       ├── fct_hourly_patterns.sql
+│   │       └── fct_city_risk_heatmap.sql
+│   ├── tests/
+│   │   ├── assert_no_future_events.sql
+│   │   └── assert_positive_revenue.sql
+│   └── profiles.yml
+│
+├── streamlit/
+│   ├── app.py                      # 6-tab dashboard (DuckDB → iceberg_scan)
+│   └── requirements.txt
+│
+├── data_governance/
+│   ├── data_contracts/upi_fraud_contract.yml
+│   ├── schemas/                    # bronze_schema.json, silver_schema.json, gold_schema.json
+│   └── docs/data_dictionary.md
+│
+├── docker-compose.infra.yml        # Kafka, Zookeeper, MinIO, Spark Master + Worker
+├── docker-compose.app.yml          # Producer, Spark-Streaming, Streamlit
+├── docker-compose.airflow.yml      # Airflow init, webserver, scheduler
+├── Makefile                        # One-command operations
+└── .env.example                    # Template for all required variables
 ```
 
 ---
 
-## Data Governance
+## 🚀 Quick Start
+
+### Prerequisites
+
+- Docker Desktop ≥ 24.x with Compose v2
+- 8 GB RAM minimum (12 GB recommended for all services)
+- Free ports: `8080` `8081` `8501` `9000` `9001` `9092`
+
+### 1 — Clone and configure
+
+```bash
+git clone https://github.com/reddy63/upi-fraud-detection-pipeline.git
+cd upi-fraud-detection-pipeline
+cp .env.example .env
+# Set AIRFLOW_ADMIN_PASSWORD in .env
+# MinIO defaults (minioadmin) are fine for local dev
+```
+
+### 2 — Create shared network
+
+```bash
+docker network create infra-net
+```
+
+### 3 — Start infrastructure
+
+```bash
+make up
+# Starts: Kafka, Zookeeper, MinIO, Spark Master+Worker, Producer, Streaming, Streamlit
+```
+
+### 4 — Start Airflow (batch + dbt)
+
+```bash
+make up-all
+# Adds: Airflow init, webserver (8081), scheduler
+```
+
+### 5 — Trigger the first batch run
+
+```bash
+# Option A — Airflow UI at http://localhost:8081 → trigger upi_fraud_pipeline
+# Option B — CLI:
+docker exec airflow-scheduler airflow dags trigger upi_fraud_pipeline
+```
+
+### 6 — Open the dashboard
 
 ```
-data_governance/
-├── data_contracts/
-│   └── clickstream_contract.yml   # SLA, layer definitions, quality rules
-├── schemas/
-│   ├── bronze_schema.json         # Spark Streaming output schema
-│   ├── silver_schema.json         # Post-deduplication schema
-│   └── gold_schema.json           # Aggregated output schema
-└── docs/
-    └── data_dictionary.md         # Column definitions for all layers
+http://localhost:8501
 ```
 
-Quality rules enforced via dbt tests:
+---
 
-- No null categories or event dates (silver, gold)
-- No negative revenue (gold, dbt marts)
-- No future event dates (gold, dbt marts)
-- Price >= 0 (bronze, silver)
+## 🌐 Service URLs
 
-Validate contracts locally:
+| Service | URL | Login |
+|---------|-----|-------|
+| **Streamlit Dashboard** | http://localhost:8501 | — |
+| **Spark Master UI** | http://localhost:8080 | — |
+| **MinIO Console** | http://localhost:9001 | minioadmin / minioadmin |
+| **Airflow Webserver** | http://localhost:8081 | admin / see `.env` |
+
+---
+
+## 📋 Makefile Commands
+
+```bash
+make up               # Start infra + app stacks
+make up-all           # Start infra + app + airflow
+make down             # Stop all containers
+make restart          # down + up
+make logs             # Tail app stack logs
+make logs-streaming   # Tail spark-streaming container
+make logs-producer    # Tail producer container
+make dbt-run          # Run dbt models locally
+make dbt-test         # Run dbt data quality tests
+make dbt-docs         # Generate + serve dbt docs locally
+make lint             # black + isort + flake8 checks
+make format           # Auto-format code
+make governance-check # Validate JSON schemas + YAML contracts
+make clean            # Remove __pycache__, dbt artifacts
+```
+
+---
+
+## 🔄 Airflow DAG — `upi_fraud_pipeline`
+
+Schedule: `@hourly` | Catchup: off | Retries: 1 (2-min delay)
+
+```
+bronze_to_silver   (spark-submit → spark://spark-master:7077)
+       │
+       ▼
+silver_to_gold     (spark-submit → spark://spark-master:7077)
+       │
+       ▼
+   dbt_run         (dbt-duckdb reads Gold Iceberg on MinIO)
+       │
+       ▼
+  dbt_test         (assert_no_future_events, assert_positive_revenue)
+       │
+       ▼
+dbt_docs_generate
+       │
+       ▼
+upload_dbt_docs_to_minio  (boto3 → minio/dbt-docs/)
+```
+
+Spark configuration per job: `--driver-memory 2g --executor-memory 2g --executor-cores 2 --shuffle-partitions 20`
+
+---
+
+## 🗄️ Data Layers
+
+### 🥉 Bronze — Raw Ingest
+`txn_id · sender_upi · receiver_upi · sender_name · amount · merchant_category · city · device_id · timestamp · is_new_device · hour_of_day · ingested_at`
+
+Append-only. Written every 10 seconds by Spark Structured Streaming. Duplicates resolved in Silver.
+
+### 🥈 Silver — Enriched & Deduplicated
+Adds: `event_ts · event_date · txn_hour · amount_category · is_unusual_hour · is_high_amount · txn_count_last_1hr · amount_mean_last_1hr · amount_zscore`
+
+Deduplication: `txn_id` ordered by `ingested_at DESC`. Windowed stats use 1-hour rolling range per sender.
+
+### 🥇 Gold — Fraud Scored
+Adds: `fraud_score (0–100) · fraud_risk_level · is_flagged · fraud_reasons`
+
+Source of truth for dashboard and dbt marts. Auto-compacted with Iceberg `rewrite_data_files` after every batch.
+
+---
+
+## 🧪 Data Quality (dbt tests)
+
+| Test | What It Checks |
+|------|----------------|
+| `assert_no_future_events` | No `event_ts` > current timestamp |
+| `assert_positive_revenue` | All `amount` > 0 |
+| Schema tests | `not_null` + `unique` on primary keys in all mart models |
+
+---
+
+## 📜 Data Governance
+
+`data_governance/` includes:
+
+- **JSON Schemas** — machine-readable field definitions (types, nullability) for all three layers
+- **YAML Data Contract** — SLA, owner, update frequency, downstream consumers
+- **Data Dictionary** — human-readable field descriptions
+
 ```bash
 make governance-check
 ```
 
 ---
 
-## Services & ports
+## 🔐 Security Notes
 
-| Container | Port | Description |
-|---|---|---|
-| `kafka` | `9092` | Kafka broker (external access) |
-| `namenode` | `9870` | HDFS Namenode web UI |
-| `spark-master` | `8080` / `7077` | Spark Master UI / submit endpoint |
-| `airflow-webserver` | `8081` | Airflow UI |
-| `metabase` | `3000` | Metabase dashboard |
-| `producer` | — | Fake Store API -> Kafka |
-| `spark-streaming` | — | Kafka -> Bronze (HDFS) |
-| `dbt` | — | dbt run/test (docker profile: dbt) |
+- `.env` is gitignored — secrets are never committed
+- Airflow admin password uses `${AIRFLOW_ADMIN_PASSWORD}` env var
+- No credentials hardcoded in any source file
+- PostgreSQL and MinIO credentials passed exclusively via Docker environment
 
 ---
 
-## Quickstart
+## 🧑‍💻 Built By
 
-**Prerequisites:** Docker + Docker Compose, Git
-
-```bash
-# 1. Clone
-git clone https://github.com/reddy63/ecommerce-clickstream-pipeline.git
-cd ecommerce-clickstream-pipeline
-
-# 2. Configure
-cp .env.example .env
-# Edit .env — set POSTGRES_PASSWORD
-
-# 3. Start infrastructure (Kafka, HDFS, Spark, Metabase, PostgreSQL)
-docker compose -f docker-compose.infra.yml up -d
-
-# 4. Start application layer (producer, Spark Streaming)
-docker compose -f docker-compose.app.yml up -d --build
-
-# 5. Start Airflow
-docker compose -f docker-compose.airflow.yml up -d --build
-```
-
-| Service | URL | Credentials |
-|---|---|---|
-| Airflow UI | http://localhost:8081 | admin / admin |
-| Spark Master | http://localhost:8080 | — |
-| HDFS Namenode | http://localhost:9870 | — |
-| Metabase | http://localhost:3000 | set on first login |
-
-```bash
-# 6. Trigger pipeline (or wait for @hourly Airflow schedule)
-# Airflow UI -> DAGs -> clickstream_pipeline -> Trigger
-
-# 7. Run dbt transformations manually
-make dbt-run
-make dbt-test
-```
+**Arun Reddy** — Data Engineering Portfolio  
+`Python · PySpark · Kafka · Iceberg · MinIO · Airflow · dbt · DuckDB · Streamlit`  
+GitHub: [@reddy63](https://github.com/reddy63)
 
 ---
 
-## Make commands
-
-```bash
-make up               # start infra + app layers
-make down             # stop all services
-make restart          # full rebuild
-make logs             # tail app layer logs
-make dbt-run          # run dbt models
-make dbt-test         # run dbt tests
-make dbt-docs         # generate + serve dbt docs
-make lint             # black + isort + flake8 check
-make format           # black + isort auto-format
-make test             # pytest
-make governance-check # validate JSON schemas + YAML contracts
-make clean            # remove __pycache__, dbt target
-```
-
----
-
-## Project structure
-
-```
-ecommerce-clickstream-pipeline/
-├── airflow/
-│   ├── dags/
-│   │   ├── clickstream_pipeline_dag.py   # silver -> gold -> postgres (@hourly)
-│   │   └── dbt_transform_dag.py          # dbt run -> test -> docs (@hourly)
-│   └── Dockerfile
-├── data_governance/
-│   ├── data_contracts/clickstream_contract.yml
-│   ├── schemas/                          # bronze / silver / gold JSON schemas
-│   └── docs/data_dictionary.md
-├── dbt_project/
-│   ├── models/
-│   │   ├── staging/stg_clickstream.sql   # VIEW
-│   │   └── marts/
-│   │       ├── fct_category_metrics.sql  # TABLE (window functions)
-│   │       └── fct_daily_revenue.sql     # TABLE
-│   └── tests/                            # custom data quality tests
-├── producer/
-│   ├── producer.py                       # Fake Store API -> Kafka
-│   └── Dockerfile
-├── spark-jobs/
-│   ├── silver_clickstream.py             # Bronze -> Silver (batch)
-│   ├── gold_clickstream.py               # Silver -> Gold (batch)
-│   └── gold_to_postgres.py              # Gold -> PostgreSQL (JDBC)
-├── spark-streaming/
-│   ├── clickstream_streaming.py          # Kafka -> Bronze (streaming)
-│   └── Dockerfile
-├── docker-compose.infra.yml              # Kafka, HDFS, Spark, Metabase
-├── docker-compose.app.yml               # producer, spark-streaming, dbt
-├── docker-compose.airflow.yml           # Airflow init + webserver + scheduler
-├── .env.example
-├── Makefile
-└── .pre-commit-config.yaml
-```
-
----
-
-## Key concepts demonstrated
-
-| Concept | Implementation |
-|---|---|
-| Medallion Architecture | Bronze / Silver / Gold layers on HDFS |
-| Real-time streaming | Spark Structured Streaming <- Kafka topic |
-| Batch processing | PySpark jobs orchestrated by Airflow |
-| Distributed storage | HDFS (Hadoop 3.2.1) |
-| DAG orchestration | Airflow with retry + @hourly schedule |
-| SQL transformation | dbt models with window functions + custom tests |
-| Data governance | Contracts, schemas, data dictionary, SLA definitions |
-| JDBC integration | Spark -> PostgreSQL via org.postgresql driver |
-| Code quality | pre-commit hooks (black, isort, flake8) |
-| Containerised services | 3 Docker Compose files (infra / app / airflow) |
-
----
-
-## License
-
-MIT
+*Built with ❤️ in Hyderabad, India — Kafka → Spark → Iceberg (MinIO) → DuckDB → dbt → Streamlit*

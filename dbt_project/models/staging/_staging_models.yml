@@ -1,32 +1,40 @@
 version: 2
 
 models:
-  - name: stg_clickstream
-    description: "Cleaned and standardized clickstream metrics from the Spark Gold layer"
+  - name: stg_transactions
+    description: "Cleaned and standardized UPI transaction data from the Spark Gold Iceberg layer"
     columns:
-      - name: category
-        description: "Product category (e.g. electronics, jewelery, men's clothing, women's clothing)"
+      - name: txn_id
+        description: "Unique transaction UUID"
+        tests:
+          - not_null
+          - unique
+      - name: sender_upi
+        description: "Sender UPI ID"
+        tests:
+          - not_null
+      - name: amount
+        description: "Transaction amount in INR"
+        tests:
+          - not_null
+      - name: merchant_category
+        tests:
+          - not_null
+      - name: city
+        tests:
+          - not_null
+      - name: fraud_score
+        description: "Fraud risk score 0-100"
+        tests:
+          - not_null
+      - name: fraud_risk_level
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["LOW", "MEDIUM", "HIGH"]
+      - name: is_flagged
         tests:
           - not_null
       - name: event_date
-        description: "Date of the aggregated events"
         tests:
           - not_null
-      - name: total_events
-        description: "Total number of events for this category on this date"
-        tests:
-          - not_null
-          - dbt_utils.accepted_range:
-              min_value: 0
-              inclusive: true
-      - name: total_revenue
-        description: "Total revenue (sum of prices) for this category on this date"
-        tests:
-          - not_null
-          - dbt_utils.accepted_range:
-              min_value: 0
-              inclusive: true
-      - name: avg_price_per_event
-        description: "Average price per event (total_revenue / total_events)"
-      - name: dbt_loaded_at
-        description: "Timestamp when dbt processed this record"

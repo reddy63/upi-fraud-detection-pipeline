@@ -1,12 +1,19 @@
-ecommerce_clickstream:
+upi_fraud_detection:
   target: dev
   outputs:
     dev:
-      type: postgres
-      host: "{{ env_var('POSTGRES_HOST', 'postgre') }}"
-      port: "{{ env_var('POSTGRES_PORT', '5432') | int }}"
-      user: "{{ env_var('POSTGRES_USER', 'arun') }}"
-      pass: "{{ env_var('POSTGRES_PASSWORD') }}"
-      dbname: "{{ env_var('POSTGRES_DB1', 'analytics') }}"
-      schema: public
-      threads: 2
+      type: duckdb
+      path: "/tmp/upi_fraud.duckdb"
+      schema: main
+      extensions:
+        - httpfs
+        - iceberg
+      settings:
+        s3_endpoint: "{{ env_var('MINIO_ENDPOINT', 'minio:9000') | replace('http://', '') }}"
+        s3_access_key_id: "{{ env_var('MINIO_ROOT_USER', 'minioadmin') }}"
+        s3_secret_access_key: "{{ env_var('MINIO_ROOT_PASSWORD', 'minioadmin') }}"
+        s3_url_style: "path"
+        s3_use_ssl: false
+        s3_region: ""
+        unsafe_enable_version_guessing: true
+      threads: 4

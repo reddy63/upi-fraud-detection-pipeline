@@ -1,10 +1,10 @@
 /*
-    Custom test: ensure no revenue values are negative
+    Custom test: ensure no transaction amounts are negative
 */
 
 select
-    category,
+    txn_id,
     event_date,
-    total_revenue
-from {{ ref('stg_clickstream') }}
-where total_revenue < 0
+    amount
+from {{ ref('stg_transactions') }}
+where amount < 0

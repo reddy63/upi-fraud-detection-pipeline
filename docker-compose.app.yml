@@ -1,3 +1,5 @@
+name: upi-fraud-detection
+
 services:
 
   producer:
@@ -9,9 +11,8 @@ services:
   spark-streaming:
     build: ./spark-streaming
     container_name: spark-streaming
-    environment:
-      HADOOP_CONF_DIR: /opt/hadoop/etc/hadoop
-      USER: spark
+    env_file:
+      - .env
     restart: unless-stopped
     networks:
       - infra-net
@@ -22,15 +23,23 @@ services:
     env_file:
       - .env
     environment:
-      POSTGRES_HOST: ${POSTGRES_HOST}
-      POSTGRES_PORT: ${POSTGRES_PORT}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB1: ${POSTGRES_DB1}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
     networks:
       - infra-net
     profiles:
       - dbt
+
+  streamlit:
+    build: ./streamlit
+    container_name: streamlit
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    networks:
+      - infra-net
 
 networks:
   infra-net:
